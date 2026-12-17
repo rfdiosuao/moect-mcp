@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 from pathlib import Path
 import subprocess
 import time
@@ -10,6 +12,23 @@ import time
 from mcp.server.fastmcp.exceptions import ToolError
 
 import wx
+
+
+_HISTORY = re.compile(r"(?:contact|session|(?:biz_)?message_\d*)(?:\s*\([^)]*\))?\.db(?:-wal)?$", re.I)
+
+
+def _manifest(root):
+    # Portable archives can be updated in place. A zero-byte WAL can be created
+    # by a reader and must not invalidate its own cursor.
+    items = []
+    for directory, _, names in os.walk(root):
+        for name in names:
+            if _HISTORY.fullmatch(name):
+                path = os.path.join(directory, name)
+                stat = os.stat(path)
+                if stat.st_size or not name.endswith("-wal"):
+                    items.append((path, stat.st_size, stat.st_mtime_ns))
+    return sorted(items)
 
 
 def snapshot(config: Path) -> dict:
@@ -23,7 +42,10 @@ def snapshot(config: Path) -> dict:
     account = library.get("account_dir") or ""
     wxid = library.get("wxid") or ""
     imported = library.get("imported_at") or None
-    identity = json.dumps([str(root), wxid, account, imported]).encode()
+    try:
+        identity = json.dumps([str(root), wxid, account, imported, _manifest(root)]).encode()
+    except OSError as exc:
+        raise ToolError("快照文件正在更换，请稍后重试。") from exc
     return dict(root=str(root), wxid=wxid, account=account, imported_at=imported,
                 revision=hashlib.sha256(identity).hexdigest()[:24])
 

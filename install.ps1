@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$NoRegister,
+    [switch]$SkipModels,
     [string]$LiveDataDir,
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'MoectMCP')
 )
@@ -65,6 +66,8 @@ if (!$NoRegister) {
 }
 $uv = Get-MoectUv
 $files = @('alerts.py','analysis.py','live.py','mcp_server.py','refresh.py','wx.py','smoke.py',
+           'attachments.py','catalog.py','customers.py','delta.py','embedding.py','insights.py',
+           'media.py','media_sources.py','queries.py','vectors.py',
            'read.ps1','refresh.ps1','pyproject.toml','uv.lock','LICENSE','NOTICE.md','README.md',
            'core\__init__.py','core\data.py','core\paths.py','wx4\__init__.py','wx4\game_emojis.py','wx4\reader.py')
 $hashes = foreach ($file in $files) {
@@ -82,9 +85,13 @@ foreach ($file in $files) {
 Write-Host "Installing to $dest"
 Push-Location -LiteralPath $dest
 try {
-    & $uv sync --frozen --python 3.11 --no-dev
+    & $uv sync --frozen --python 3.11 --no-dev --link-mode copy
     if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
     $python = Join-Path $dest '.venv\Scripts\python.exe'
+    if (!$SkipModels) {
+        & $python -B -X utf8 (Join-Path $dest 'smoke.py') --prepare
+        if ($LASTEXITCODE -ne 0) { throw 'Model setup failed. Retry or use -SkipModels for text-only installation.' }
+    }
     & $python -B -X utf8 (Join-Path $dest 'smoke.py')
     if ($LASTEXITCODE -ne 0) { throw 'MCP check failed. Codex config unchanged.' }
 } finally { Pop-Location }

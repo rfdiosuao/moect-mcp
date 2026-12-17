@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from statistics import median
+from time import perf_counter
 
 from mcp_server import create_server
 from test_history import make_archive
@@ -20,7 +22,14 @@ def main():
                       keywords=["price", "价格", "你好"], samples=1)
         assert counts["messages"] == matches["matched"] == 200000
         assert matches["by_keyword"] == {"price": 200000, "价格": 100000, "你好": 0}
-        print(f"200000 rows | aggregate {counts['analysis_ms']} ms | search {matches['analysis_ms']} ms")
+        warm = []
+        for _ in range(15):
+            start = perf_counter()
+            same = run(revision=counts["revision"], keywords=["price", "价格", "你好"], samples=1)
+            warm.append((perf_counter()-start)*1000)
+            assert same["cached"] and same["by_keyword"] == matches["by_keyword"]
+        print(f"200000 rows | build + count {counts['analysis_ms']} ms | "
+              f"first indexed query {matches['analysis_ms']} ms | repeat median {median(warm):.2f} ms")
 
 
 if __name__ == "__main__":
